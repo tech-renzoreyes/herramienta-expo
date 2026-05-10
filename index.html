@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BI Oncológico - Herramienta de Presentación</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&family=JetBrains+Mono:wght@700&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; overflow: hidden; }
+        .timer-red { font-family: 'JetBrains+Mono', monospace; color: #ef4444; text-shadow: 0 0 10px rgba(239, 68, 68, 0.2); }
+        
+        /* Efecto de Teleprompter Transparente (Transpasable) */
+        #overlay-tp {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(8px);
+            pointer-events: none; /* FUNDAMENTAL: Permite hacer click a través del guion para cambiar la diapositiva del PDF/Slides */
+            display: none;
+            transition: all 0.3s ease;
+        }
+
+        /* Estilo para el visor de archivos */
+        #viewer-container iframe, #viewer-container object {
+            width: 100%;
+            height: 100%;
+            border: none;
+            background-color: #1e293b; /* Fondo oscuro para PDFs */
+        }
+
+        button:disabled { opacity: 0.3; cursor: not-allowed; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col">
+
+    <!-- HEADER SUPERIOR -->
+    <header class="bg-white border-b px-6 py-3 flex justify-between items-center shadow-sm z-50">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-2 rounded-lg shadow-md">
+                <i class="fa-solid fa-database text-white"></i>
+            </div>
+            <h1 class="font-bold text-lg text-slate-800 tracking-tight hidden md:block">Proyecto BI Oncológico</h1>
+        </div>
+
+        <div class="flex items-center gap-4">
+            
+            <!-- CONTROLES DE GUION (Movidos aquí para no estorbar la presentación) -->
+            <div id="script-controls" class="hidden items-center gap-3 bg-slate-50 px-4 py-2 rounded-full border border-slate-200 shadow-inner">
+                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-widest">Guion</span>
+                <button onclick="changeSlide(-1)" id="prev-btn" class="text-slate-500 hover:text-blue-600 transition-colors">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <span id="slide-counter-header" class="text-xs font-bold text-slate-700 w-20 text-center">Lámina 1/6</span>
+                <button onclick="changeSlide(1)" id="next-btn" class="text-slate-500 hover:text-blue-600 transition-colors">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+
+            <!-- TEMPORIZADOR ROJO MINIMALISTA -->
+            <div class="flex items-center gap-4 bg-slate-50 px-5 py-2 rounded-full border border-slate-200 shadow-inner">
+                <div id="timer-display" class="timer-red text-2xl font-bold tracking-widest w-24 text-center">10:00</div>
+                <div class="h-6 w-px bg-slate-300 mx-1"></div>
+                <button onclick="toggleTimer()" id="timer-btn" class="text-slate-500 hover:text-blue-600 transition-colors">
+                    <i class="fa-solid fa-play text-lg"></i>
+                </button>
+                <button onclick="resetTimer()" class="text-slate-500 hover:text-red-500 transition-colors">
+                    <i class="fa-solid fa-rotate-right text-lg"></i>
+                </button>
+            </div>
+
+            <!-- CONTROLES TELEPROMPTER -->
+            <div class="flex items-center gap-3 pl-2 border-l border-slate-200">
+                <button onclick="toggleOverlayTP()" class="p-3 bg-white border border-slate-200 text-slate-700 rounded-xl shadow-sm hover:bg-slate-50 transition-all active:scale-95 group relative" title="Mostrar/Ocultar Guion Transparente">
+                    <i class="fa-solid fa-font text-lg"></i>
+                </button>
+                <button onclick="openExternalTP()" class="p-3 bg-slate-800 text-white rounded-xl shadow-md hover:bg-slate-700 transition-all active:scale-95" title="Teleprompter en Ventana (Invisible en Teams)">
+                    <i class="fa-solid fa-desktop text-lg"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ÁREA PRINCIPAL -->
+    <main class="flex-1 relative flex overflow-hidden">
+        
+        <!-- PANTALLA DE CARGA (SETUP) -->
+        <div id="setup-view" class="m-auto w-full max-w-2xl bg-white p-10 rounded-3xl shadow-2xl border border-slate-200 z-10">
+            <div class="text-center mb-8">
+                <div class="inline-flex items-center justify-center w-16 h-16 bg-blue-50 text-blue-600 rounded-full mb-4">
+                    <i class="fa-solid fa-display text-3xl"></i>
+                </div>
+                <h2 class="text-2xl font-extrabold text-slate-800">Carga tu Presentación</h2>
+                <p class="text-slate-500 text-sm mt-1">Selecciona tu archivo PDF o el enlace de Google Slides.</p>
+            </div>
+
+            <div class="space-y-6">
+                <!-- PDF -->
+                <div class="relative border-2 border-dashed border-slate-300 p-6 rounded-2xl hover:border-blue-500 hover:bg-blue-50 transition-all text-center cursor-pointer group">
+                    <input type="file" id="pdf-input" accept="application/pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handlePDF(event)">
+                    <i class="fa-solid fa-file-pdf text-3xl text-slate-400 group-hover:text-blue-500 mb-2 transition-colors"></i>
+                    <p class="font-bold text-slate-700 group-hover:text-blue-700">Subir archivo PDF</p>
+                    <p class="text-xs text-slate-400">Haz clic o arrastra aquí tu documento</p>
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <hr class="flex-1"> <span class="text-slate-300 text-xs font-bold uppercase">o</span> <hr class="flex-1">
+                </div>
+
+                <!-- Google Slides -->
+                <div class="bg-slate-50 p-6 rounded-2xl border border-slate-200">
+                    <div class="flex gap-2">
+                        <input type="text" id="slides-url" placeholder="Pega el enlace de Google Slides aquí..." class="flex-1 p-3 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                        <button onclick="handleSlides()" class="bg-blue-600 text-white px-5 rounded-xl hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
+                            <i class="fa-solid fa-link"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISOR DE CONTENIDO (PANTALLA COMPLETA) -->
+        <div id="viewer-view" class="hidden w-full h-full relative">
+            
+            <!-- Botón para Salir/Cambiar archivo (Flotante arriba a la izquierda) -->
+            <button onclick="exitViewer()" class="absolute top-4 left-4 z-40 bg-black/60 hover:bg-black/90 text-white px-4 py-2 rounded-full text-xs font-bold backdrop-blur-md border border-white/10 transition-all shadow-lg">
+                <i class="fa-solid fa-arrow-left mr-2"></i> Cambiar Archivo
+            </button>
+
+            <!-- Contenedor del PDF / Slides -->
+            <div id="viewer-container" class="w-full h-full">
+                <!-- Aquí se inyecta el iframe dinámicamente -->
+            </div>
+
+            <!-- OVERLAY TELEPROMPTER TRANSPARENTE -->
+            <!-- Es invisible al ratón (pointer-events-none), así que puedes hacer clic al PDF sin problema -->
+            <div id="overlay-tp" class="absolute inset-0 flex items-center justify-center z-30 p-12 text-center pointer-events-none">
+                <div class="max-w-5xl bg-black/40 p-8 rounded-3xl border border-white/10 shadow-2xl">
+                    <p id="overlay-label" class="text-blue-300 font-black text-sm uppercase tracking-widest mb-4 drop-shadow-md"></p>
+                    <p id="overlay-text" class="text-white text-3xl md:text-4xl font-bold leading-snug drop-shadow-lg"></p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // DATOS DEL GUION
+        const scripts = [
+            { 
+                presenter: "Renzo (Coordinador)", 
+                slide: "Lámina 1: Portada y Contexto (00:00 - 01:30)", 
+                text: "Muy buenos días, estimada docente Lisett Navarro. Somos el Grupo [Número] y hoy presentamos nuestra solución de Business Intelligence aplicada a la salud pública peruana. Como ingenieros, entendemos que no somos solo técnicos, sino guardianes de la información, y ante la realidad crítica de más de 72,000 nuevos casos de cáncer anuales, nuestra responsabilidad es transformar datos crudos en estrategias que salven vidas. En esta sesión, mi equipo desglosará cómo estructuramos un sistema para optimizar presupuestos y mejorar diagnósticos. Yo, Renzo Reyes, he liderado la coordinación técnica y requisitos, asegurando que el cronograma se alinee a los objetivos del MINSA." 
+            },
+            { 
+                presenter: "Renzo & Santiago", 
+                slide: "Lámina 2: Problemática e Impacto de Negocio (01:30 - 03:00)", 
+                text: "(Renzo): El problema central no es la falta de datos. El MINSA genera registros masivos, pero la revisión es manual y fragmentada. Existe una incapacidad técnica para convertir archivos en una hoja de ruta. Nuestra propuesta rompe este ciclo. \n(Santiago): Efectivamente, Renzo. Desde la perspectiva técnica, la latencia en el procesamiento impide una respuesta rápida en regiones como La Libertad. Nuestro enfoque BI no solo busca 'mostrar gráficos', sino responder a preguntas de negocio: ¿Dónde falta presupuesto? Esto tiene un impacto social y económico directo, cumpliendo la visión pragmática del sector salud." 
+            },
+            { 
+                presenter: "Jeremy", 
+                slide: "Lámina 3: Estrategia y Alternativas Tecnológicas (03:00 - 04:30)", 
+                text: "Para resolver esto, evaluamos dos caminos. La Alternativa B planteaba Big Data en la nube con Azure Databricks; sin embargo, por costo-beneficio y el volumen de 186 mil registros, decidimos que era sobreingeniería costosa. Por ello, seleccionamos la Alternativa A: Una pila BI ágil usando Python (ETL), SQL Server y Power BI. Python nos permite una limpieza granular mediante Pandas, asegurando calidad impecable antes de llegar al Warehouse. Esto garantiza un Gobierno del Dato eficiente y escalable para las necesidades del estado peruano." 
+            },
+            { 
+                presenter: "Samuel", 
+                slide: "Lámina 4: Modelado del Negocio y DWH (04:30 - 06:00)", 
+                text: "El corazón de nuestra solución es un Modelo Estrella (Star Schema) diseñado para la velocidad analítica. Transformamos el proceso AS-IS, lento y con errores, en un flujo TO-BE automatizado. Nuestra tabla Hechos_Atenciones consolida 'Monto Bruto' y 'Cantidad de Atenciones', rodeada de dimensiones críticas: Dim_Tiempo, Dim_Ubicacion, Dim_Paciente y Dim_Diagnostico (CIE-10). Este diseño permite análisis Drill-down, pasando de una visión nacional a una regional en milisegundos, haciendo que la tecnología responda a la necesidad del negocio oncológico." 
+            },
+            { 
+                presenter: "Santiago & Jorge", 
+                slide: "Lámina 5: Proceso ETL y Seguridad ISO 27001 (06:00 - 08:00)", 
+                text: "(Santiago): El flujo sigue una arquitectura de capas: Raw, Clean y Warehouse. Con Python, aplicamos reglas estrictas: normalizamos sexos, corregimos duplicados y anonimizamos datos sensibles del paciente para proteger su privacidad, cumpliendo estándares éticos. \n(Jorge): Y aquí entra el rigor de la seguridad. No hay salud sin ISO 27001. Implementamos controles de acceso por roles (RBAC) para personal autorizado, políticas de cifrado TLS para datos en tránsito y backups semanales. Como 'guardianes de la información', garantizamos resiliencia, integrando la seguridad desde el diseño del modelo." 
+            },
+            { 
+                presenter: "Steven & Jorge", 
+                slide: "Lámina 6: Dashboards, OLAP y Conclusiones (08:00 - 10:00)", 
+                text: "(Steven): Finalmente, la capa de visualización. Los dashboards son herramientas de decisión con KPIs de prevalencia y variaciones interanuales. Por ejemplo, al detectar 20.5% de cáncer de mama, el sistema alerta visualmente para redistribuir suministros de oncología. Cada visual responde a preguntas estratégicas. \n(Jorge): Para cerrar, mediante el análisis OLAP, permitimos jerarquías que van desde año hasta día. En conclusión, docente, este proyecto integra estructura impecable, tecnología alineada al negocio y compromiso ético innegociable. Estamos listos para una implementación real. Muchas gracias." 
+            }
+        ];
+
+        let currentSlide = 0;
+        let timeLeft = 600;
+        let timerRunning = false;
+        let timerInterval;
+
+        // --- LÓGICA DEL TEMPORIZADOR ---
+        function updateTimerDisplay() {
+            const m = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+            const s = (timeLeft % 60).toString().padStart(2, '0');
+            document.getElementById('timer-display').innerText = `${m}:${s}`;
+        }
+
+        function toggleTimer() {
+            const btn = document.getElementById('timer-btn');
+            if (timerRunning) {
+                clearInterval(timerInterval);
+                btn.innerHTML = '<i class="fa-solid fa-play text-lg"></i>';
+            } else {
+                timerInterval = setInterval(() => {
+                    if (timeLeft > 0) {
+                        timeLeft--;
+                        updateTimerDisplay();
+                    } else {
+                        clearInterval(timerInterval);
+                    }
+                }, 1000);
+                btn.innerHTML = '<i class="fa-solid fa-pause text-lg"></i>';
+            }
+            timerRunning = !timerRunning;
+        }
+
+        function resetTimer() {
+            clearInterval(timerInterval);
+            timerRunning = false;
+            timeLeft = 600;
+            updateTimerDisplay();
+            document.getElementById('timer-btn').innerHTML = '<i class="fa-solid fa-play text-lg"></i>';
+        }
+
+        // --- LÓGICA DE CARGA DE ARCHIVOS ---
+        function handlePDF(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const url = URL.createObjectURL(file);
+                const container = document.getElementById('viewer-container');
+                // Cargamos el PDF en un iframe. #toolbar=0 elimina la barra nativa del PDF superior si el navegador lo permite
+                container.innerHTML = `<iframe src="${url}#toolbar=0" class="w-full h-full border-none"></iframe>`;
+                showViewer();
+            }
+        }
+
+        function handleSlides() {
+            const urlInput = document.getElementById('slides-url').value;
+            const match = urlInput.match(/\/d\/(.*?)(\/|$)/);
+            if (match && match[1]) {
+                const embedUrl = `https://docs.google.com/presentation/d/${match[1]}/embed?rm=minimal`;
+                const container = document.getElementById('viewer-container');
+                container.innerHTML = `<iframe src="${embedUrl}" allowfullscreen="true" class="w-full h-full border-none"></iframe>`;
+                showViewer();
+            } else {
+                alert("Enlace de Google Slides no válido. Asegúrate de pegar el enlace completo.");
+            }
+        }
+
+        function showViewer() {
+            document.getElementById('setup-view').classList.add('hidden');
+            document.getElementById('viewer-view').classList.remove('hidden');
+            document.getElementById('script-controls').classList.add('flex');
+            document.getElementById('script-controls').classList.remove('hidden');
+            updateUI();
+        }
+
+        function exitViewer() {
+            document.getElementById('setup-view').classList.remove('hidden');
+            document.getElementById('viewer-view').classList.add('hidden');
+            document.getElementById('script-controls').classList.remove('flex');
+            document.getElementById('script-controls').classList.add('hidden');
+            document.getElementById('viewer-container').innerHTML = ''; // Limpiar iframe
+        }
+
+        // --- LÓGICA DE GUION (BOTONES SUPERIORES) ---
+        function changeSlide(direction) {
+            currentSlide += direction;
+            if (currentSlide < 0) currentSlide = 0;
+            if (currentSlide >= scripts.length) currentSlide = scripts.length - 1;
+            updateUI();
+        }
+
+        function updateUI() {
+            const data = scripts[currentSlide];
+            
+            // Actualizar el header
+            document.getElementById('slide-counter-header').innerText = `Lámina ${currentSlide + 1}/${scripts.length}`;
+            
+            // Actualizar el teleprompter transparente
+            document.getElementById('overlay-label').innerText = `${data.slide} | Voz: ${data.presenter}`;
+            document.getElementById('overlay-text').innerText = data.text;
+            
+            // Bloquear botones en los límites
+            document.getElementById('prev-btn').disabled = (currentSlide === 0);
+            document.getElementById('next-btn').disabled = (currentSlide === scripts.length - 1);
+        }
+
+        // --- TELEPROMPTERS ---
+        function toggleOverlayTP() {
+            const tp = document.getElementById('overlay-tp');
+            tp.style.display = (tp.style.display === 'flex') ? 'none' : 'flex';
+        }
+
+        function openExternalTP() {
+            const width = 800;
+            const height = 500;
+            const left = (window.innerWidth - width) / 2;
+            const top = (window.innerHeight - height) / 2;
+            
+            const win = window.open('', 'Teleprompter', `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no`);
+            
+            if (win) {
+                const html = scripts.map(s => `
+                    <div style="margin-bottom:60px; border-left:8px solid #3b82f6; padding-left:20px; background: #1e293b; padding: 20px; border-radius: 10px;">
+                        <p style="color:#94a3b8; font-size:16px; text-transform:uppercase; margin-bottom:10px; font-weight: bold;">${s.slide} <br> <span style="color:#3b82f6;">🗣️ Voz: ${s.presenter}</span></p>
+                        <p style="color:#e2e8f0; font-size:28px; font-weight:bold; line-height:1.5; white-space: pre-line;">${s.text}</p>
+                    </div>
+                `).join('');
+
+                win.document.write(`
+                    <html>
+                    <head><title>Teleprompter Pro</title></head>
+                    <body style="background:#0f172a; color:white; font-family:sans-serif; padding:40px;">
+                        <div style="text-align:center; margin-bottom:40px; padding-bottom: 20px; border-bottom: 1px solid #334155;">
+                            <h2 style="color:#3b82f6; margin: 0;">GUION DE EXPOSICIÓN</h2>
+                            <p style="color:#94a3b8; font-size:14px;">(Desplaza hacia abajo según avanza la presentación)</p>
+                        </div>
+                        ${html}
+                    </body>
+                    </html>
+                `);
+                win.document.close();
+            } else {
+                alert("Por favor, habilita las ventanas emergentes (pop-ups) en tu navegador para ver esta función.");
+            }
+        }
+    </script>
+</body>
+</html>
